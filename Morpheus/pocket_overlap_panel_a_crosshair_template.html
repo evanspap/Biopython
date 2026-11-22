@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Pocket overlap four-panel explorer</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui;color:#17212d;background:#eef1f5;margin:18px}h1{text-align:center;font-size:24px}h2{font-size:17px;margin:0 0 12px}button,select{padding:7px}header{margin:0 auto 15px;max-width:1600px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:1700px;margin:auto}.panel{background:#fff;padding:16px;border:1px solid #ccd3dc;border-radius:5px;min-width:0}#structure{width:100%;height:290px;object-fit:contain}.residue{font:13px/1.6 monospace;max-height:95px;overflow:auto;border-top:1px solid #ddd;padding:7px 0;overflow-wrap:anywhere}.summary{font-size:12px;max-height:95px;overflow:auto;line-height:1.5}.note{font-size:13px;color:#435063}canvas{max-width:100%;height:auto;display:block;cursor:crosshair}.plot{overflow:auto}#error{background:#ffe8e3;color:#812a12;padding:12px;white-space:pre-wrap}#status{padding:8px}#order{font-weight:bold}.legend{display:inline-block;background:linear-gradient(to right,black 0%,black 49.9%,blue 50%,white 75%,red 100%);width:180px;height:12px;border:1px solid #888}footer{max-width:1600px;margin:15px auto}
+@media(max-width:950px){.grid{grid-template-columns:1fr}#structure{height:240px}}
+@media print{body{background:white}button,select,#status{display:none}.grid{gap:8px}.panel{break-inside:avoid}}
+</style>
+<header><h1 id="title">Four-panel pocket explorer</h1><p id="order"></p>
+<label>Display: <select id="mode"><option value="percentage">Percentage</option><option value="counts">Shared-residue count</option></select></label>
+<button id="clear">Unpin selection</button><span id="status">Loading figure…</span>
+<p class="note">Hover a cell; click to pin; Escape to unpin. Gray crosshairs follow pocket identifiers across all three comparisons; numerical values remain visible.</p>
+<div id="error">If the figure does not load, a script error will appear here. Open the HTML in a browser.</div></header>
+<div class="grid"><section class="panel" id="A"><h2>A — Protein structure and selected pocket residues</h2><img id="structure" alt="Protein structure">
+<p class="note">Parentheses: common residues of all three selected pockets. After parentheses: remaining residues of that method. If no third pocket exists, parentheses show the pairwise intersection.</p>
+<div class="residue" id="r0">FPocket: hover over a heatmap cell.</div><div class="residue" id="r1">DoGSite: hover over a heatmap cell.</div><div class="residue" id="r2">AutoSite: hover over a heatmap cell.</div><p class="summary" id="summary"></p></section>
+<section class="panel" id="B"><h2>B — AutoSite–DoGSite</h2><div class="plot"></div></section>
+<section class="panel" id="C"><h2>C — FPocket–DoGSite</h2><div class="plot"></div></section>
+<section class="panel" id="D"><h2>D — AutoSite–FPocket</h2><div class="plot"></div></section></div>
+<footer class="note"><span class="legend"></span> Percentage scale: black &lt;50%, blue 50%, white 75%, red 100%. Counts use a separate maximum per panel.<br>Overlap = 100 × intersection / smaller pocket size. Third pocket: largest mean pair percentage to the hovered pair, followed by shared counts, triple count and ID. Coordinates use the 1-based GenBank protein sequence; a 100% overlap means containment.</footer>
+<script>
+'use strict';
+window.addEventListener('error',function(e){document.getElementById('error').hidden=false;document.getElementById('error').textContent='Unable to initialize: '+e.message;});
+try {
+const data=JSON.parse(atob('__PAYLOAD_BASE64__'));
+const lookup=new Map(data.cells.map(c=>[c.panel+':'+c.i+':'+c.j,c]));
+const views=[],step=31,left=110,top=115;let active=null,pinned=false;
+document.getElementById('title').textContent=data.protein+' structural model and pairwise pocket overlaps';
+document.getElementById('order').textContent=data.ordering==='panelwise'?'Independent compact orders — each panel has its own pocket sequence.':'Common orders — identical method sequence across panels; diagonal gaps can remain.';
+document.getElementById('structure').src=data.image;
+const currentMode=()=>document.getElementById('mode').value;
+function color(v,max){let x=max?v/max:0;if(v===null)return '#bfbfbf';if(x<.5)return '#000';let a,b,t;if(x<.75){a=[0,0,255];b=[255,255,255];t=(x-.5)*4}else{a=[255,255,255];b=[255,0,0];t=(x-.75)*4}return 'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')+')'}
+function draw(v){const p=v.panel,ctx=v.ctx,c=v.canvas,m=currentMode(),values=p[m];const maximum=m==='percentage'?100:Math.max(1,...values.flat().filter(x=>x!==null));
+const selectedRow=active?p.rows.indexOf(active.ids[p.methods[0]]):-1;
+const selectedCol=active?p.columns.indexOf(active.ids[p.methods[1]]):-1;
+ctx.clearRect(0,0,c.width,c.height);ctx.font='11px system-ui';
+p.rows.forEach((id,i)=>{ctx.fillStyle=i===selectedRow?'#555':'#17212d';ctx.font=i===selectedRow?'bold 11px system-ui':'11px system-ui';ctx.textAlign='right';ctx.fillText(id,left-7,top+(i+.64)*step)});
+p.columns.forEach((id,j)=>{ctx.fillStyle=j===selectedCol?'#555':'#17212d';ctx.font=j===selectedCol?'bold 11px system-ui':'11px system-ui';ctx.save();ctx.translate(left+(j+.62)*step,top-8);ctx.rotate(-Math.PI/2);ctx.textAlign='left';ctx.fillText(id,0,0);ctx.restore()});
+ctx.font='11px system-ui';
+for(let i=0;i<p.rows.length;i++)for(let j=0;j<p.columns.length;j++){
+const n=values[i][j],x=left+j*step,y=top+i*step,highlight=i===selectedRow||j===selectedCol;
+let fill=color(n,maximum);let rgb=fill==='#000'?[0,0,0]:fill==='#bfbfbf'?[191,191,191]:fill.match(/\d+/g).map(Number);
+if(highlight)rgb=rgb.map(v=>Math.round(.78*v+.22*166));
+ctx.fillStyle='rgb('+rgb.join(',')+')';ctx.fillRect(x,y,step,step);
+ctx.strokeStyle='#333';ctx.lineWidth=.4;ctx.strokeRect(x,y,step,step);
+const luminance=(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2])/255;
+ctx.fillStyle=luminance>.45?'#111':'white';ctx.textAlign='center';
+ctx.fillText(n===null?'NA':m==='counts'?n:Math.ceil(Number(n.toFixed(10))),x+step/2,y+step*.64);
+}
+if(active&&active.panel===p.letter){ctx.strokeStyle='#aaa';ctx.lineWidth=2;ctx.strokeRect(left+active.j*step,top+active.i*step,step,step)}
+}
+function repaint(){views.forEach(draw);document.getElementById('status').textContent=pinned?'Pinned — click another cell or unpin.':'Hover a cell to update panel A.';}
+function select(v,i,j){const cell=lookup.get(v.panel.letter+':'+i+':'+j);if(!cell)return;active=cell;cell.lines.forEach((line,k)=>document.getElementById('r'+k).textContent=line);document.getElementById('summary').textContent=cell.summary;repaint()}
+for(const panel of data.panels){const c=document.createElement('canvas');c.width=left+Math.max(1,panel.columns.length)*step+10;c.height=top+Math.max(1,panel.rows.length)*step+10;document.querySelector('#'+panel.letter+' .plot').append(c);const v={panel,canvas:c,ctx:c.getContext('2d')};if(!v.ctx)throw new Error('Canvas unavailable');views.push(v);
+function position(e){const r=c.getBoundingClientRect(),j=Math.floor(((e.clientX-r.left)*c.width/r.width-left)/step),i=Math.floor(((e.clientY-r.top)*c.height/r.height-top)/step);return i>=0&&j>=0&&i<panel.rows.length&&j<panel.columns.length?[i,j]:null}
+c.addEventListener('mousemove',e=>{if(pinned)return;const ij=position(e);if(ij)select(v,...ij)});c.addEventListener('mouseleave',()=>{if(!pinned){active=null;repaint()}});c.addEventListener('click',e=>{const ij=position(e);if(ij){pinned=true;select(v,...ij)}});
+}
+function unpin(){pinned=false;repaint()}
+document.getElementById('clear').onclick=unpin;document.getElementById('mode').onchange=repaint;document.addEventListener('keydown',e=>{if(e.key==='Escape')unpin()});
+if(data.cells.length){const first=data.cells[0];select(views[0],first.i,first.j)}else{repaint()}
+document.getElementById('error').hidden=true;
+} catch(e) {document.getElementById('error').textContent='Unable to initialize figure: '+e.stack;document.getElementById('status').textContent='Figure initialization failed.';}
+</script></html>
