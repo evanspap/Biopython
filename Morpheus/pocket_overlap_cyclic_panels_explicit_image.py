@@ -4,6 +4,8 @@ D DoGSite rows/AutoSite columns (transpose). Existing common orders are preserve
 Creates self-contained HTML plus one-page Acrobat-JavaScript PDF on explicit run.
 """
 import argparse
+import hashlib
+from pocket_overlap_structure_3d import embed_structure, DEFAULT_NGL
 import base64
 import csv
 import io
@@ -204,16 +206,27 @@ def main():
     p.add_argument('--protein',default='AK2');p.add_argument('--ordering',choices=('common',),default='common')
     p.add_argument('--ordered-root',type=Path,default=EVAN/'Pocket_Overlap_Ordered_v3_WSL_all_fullresidues_min50_20261021_144447')
     p.add_argument('--structure-image',required=True,type=Path,help='Standalone protein image; no composite cropping')
+    p.add_argument('--structure-pdb',type=Path,help='Optional AlphaFold PDB: embed interactive offline 3D in HTML panel A; PDF still uses PNG')
+    p.add_argument('--ngl-js',type=Path,default=DEFAULT_NGL,help='Pinned local NGL bundle for offline 3D')
     p.add_argument('--html-only',action='store_true',help='Skip Acrobat PDF generation')
     p.add_argument('--residue-root',type=Path,default=EVAN/'Pocket_Overlap_Complete_v2_WSL_all_20261013_141015/QC')
     p.add_argument('--genbank-root',type=Path,default=EVAN/'Genebank_Annotations/merge_AFB_Fpock_DGSite_ASpock_45nm/Fpockt')
     p.add_argument('--out-dir',required=True,type=Path);args=p.parse_args()
     if not args.protein.isalnum():p.error('Invalid protein identifier')
     if args.out_dir.exists():p.error('Choose a new output directory')
+    if args.structure_pdb:
+        for file in (args.structure_pdb,args.ngl_js):
+            if not file.is_file():p.error('Missing 3D input: '+str(file))
     template=Path(__file__).with_name('pocket_overlap_cyclic_panels_compact_v2_template.html').read_text(encoding='utf-8')
-    data,image,sources=load(args);args.out_dir.mkdir(parents=True)
+    data,image,sources=load(args)
     payload=base64.b64encode(json.dumps(data,ensure_ascii=True,allow_nan=False).encode()).decode()
-    (args.out_dir/f'{args.protein}_cyclic_panels_residues.html').write_text(template.replace('__PAYLOAD_BASE64__',payload),encoding='utf-8')
+    html=template.replace('__PAYLOAD_BASE64__',payload)
+    if args.structure_pdb:
+        html=embed_structure(html,args.protein,args.structure_pdb,args.ngl_js)
+        for file in (args.structure_pdb,args.ngl_js):
+            sources.append({'path':str(file),'sha256':hashlib.sha256(file.read_bytes()).hexdigest()})
+    args.out_dir.mkdir(parents=True)
+    (args.out_dir/f'{args.protein}_cyclic_panels_residues.html').write_text(html,encoding='utf-8')
     if not args.html_only:
         pdf(data,image,args.out_dir/f'{args.protein}_cyclic_panels_residues_acrobat.pdf')
     with (args.out_dir/f'{args.protein}_cyclic_display_orders.tsv').open('w',newline='') as f:
@@ -227,6 +240,13 @@ def main():
         'crosshair':'only the two directly hovered pocket axes propagate; inferred third is excluded',
         'structure_trim':data['structure_trim'],'layout':'tight structure crop; fixed-height residue rows with space for two visible text lines per pocket and scrollbars beyond; selection badge beside each panel title',
         'pdf_pages':0 if args.html_only else 1,'viewer_acceptance':'Acrobat JavaScript mouse actions require user testing; HTML has no external dependencies'}
+    qc['html_panel_a']='interactive_3d' if args.structure_pdb else 'static_image'
+    qc['structure_pdb']=str(args.structure_pdb) if args.structure_pdb else None
+    qc['structure_coloring']='AlphaFold pLDDT from B-factor' if args.structure_pdb else None
+    qc['html_offline']=True
+    if args.structure_pdb:
+        qc['layout']='interactive 3D structure in panel A; unchanged cyclic heatmaps and residue rows'
+        qc['structure_trim_applies_to']='PNG only; HTML uses the supplied PDB'
     (args.out_dir/f'{args.protein}_cyclic_panels_qc.json').write_text(json.dumps(qc,indent=2)+'\n')
     print('Created HTML'+('' if args.html_only else ' and PDF')+' in '+str(args.out_dir))
 

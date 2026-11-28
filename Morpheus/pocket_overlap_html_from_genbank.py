@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pocket_overlap_structure_3d import DEFAULT_NGL
 
 
 def commands(args):
@@ -34,6 +35,8 @@ def commands(args):
               "--genbank-root", str(args.genbank_root),
               "--residue-root", str(raw / "QC"),
               "--ordered-root", str(ordered), "--out-dir", str(html)]
+    if getattr(args, "structure_pdb", None):
+        render += ["--structure-pdb", str(args.structure_pdb), "--ngl-js", str(args.ngl_js)]
     return [("extract", extract), ("order_v3", order), ("html", render)]
 
 
@@ -42,6 +45,8 @@ def main(argv=None):
     p.add_argument("--protein", required=True)
     p.add_argument("--genbank-root", type=Path, required=True)
     p.add_argument("--structure-image", type=Path, required=True)
+    p.add_argument("--structure-pdb", type=Path, help="Optional AlphaFold PDB for offline interactive HTML panel A")
+    p.add_argument("--ngl-js", type=Path, default=DEFAULT_NGL)
     p.add_argument("--out-dir", type=Path, required=True)
     p.add_argument("--drop-globally-below", type=float, default=50,
                    help="Existing global threshold filter, default 50 percent")
@@ -54,12 +59,14 @@ def main(argv=None):
         p.error("Protein identifier must be alphanumeric")
     if not 0 <= args.drop_globally_below <= 100:
         p.error("Threshold must be between 0 and 100")
-    for attr in ("genbank_root", "structure_image", "out_dir", "selected_tsv"):
+    for attr in ("genbank_root", "structure_image", "out_dir", "selected_tsv", "structure_pdb", "ngl_js"):
         value = getattr(args, attr)
         if value is not None:
             setattr(args, attr, value.expanduser().resolve())
     source = args.genbank_root / (args.protein + ".gb")
     inputs = [source, args.structure_image]
+    if args.structure_pdb:
+        inputs += [args.structure_pdb, args.ngl_js]
     if args.selected_tsv:
         inputs.append(args.selected_tsv)
     stages = commands(args)
@@ -82,6 +89,7 @@ def main(argv=None):
                     for f in inputs],
         "method": "existing complete GenBank extraction + exact percentages + V3 common ordering",
         "drop_globally_below": args.drop_globally_below,
+        "html_panel_a": "interactive_3d" if args.structure_pdb else "static_image",
         "selected_validation": str(args.selected_tsv) if args.selected_tsv else None,
         "stages": [],
     }

@@ -1,0 +1,4 @@
+Source: https://unpkg.com/ngl@2.0.0-dev.39/dist/ngl.js
+Version: 2.0.0-dev.39 (matches Published_Structures/4TPW.html)
+SHA256: 1cbb38c1d453f10bc0f11ed1c326b6a498cdeb4496bf7946a3a263e702904b68
+License: NGL-LICENSE.txt
